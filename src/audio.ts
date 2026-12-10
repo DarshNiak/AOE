@@ -8,16 +8,39 @@ const last = new Map<string, number>();
 export const settings = { sfx: 0.7, music: 0.35 };
 
 export function initAudio() {
-  if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
-  try { ctx = new AudioContext(); } catch { return; }
+  if (ctx) { if (ctx.state !== 'running') { ctx.resume().catch(() => {}); unlockBlip(); } return; }
+  // iOS: play as media, so the ring/silent switch doesn't mute the game (Safari 17+)
+  try { const as = (navigator as any).audioSession; if (as) as.type = 'playback'; } catch { /* not supported */ }
+  try { ctx = new (window.AudioContext || (window as any).webkitAudioContext)(); } catch { return; }
   master = ctx.createGain(); master.gain.value = 0.8; master.connect(ctx.destination);
   sfxGain = ctx.createGain(); sfxGain.gain.value = settings.sfx; sfxGain.connect(master);
   musicGain = ctx.createGain(); musicGain.gain.value = settings.music; musicGain.connect(master);
   noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
   const d = noiseBuf.getChannelData(0);
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  unlockBlip();
+  if (ctx.state !== 'running') ctx.resume().catch(() => {});
   startMusic();
 }
+/** iOS unlocks Web Audio only when a sound starts inside a tap (touchend/click), so play a silent one */
+function unlockBlip() {
+  if (!ctx) return;
+  try {
+    const b = ctx.createBuffer(1, 1, 22050), src = ctx.createBufferSource();
+    src.buffer = b; src.connect(ctx.destination); src.start(0);
+  } catch { /* ignore */ }
+}
+// Browsers only let audio start from a "real" user gesture: touchend / click / keydown, not touchstart.
+// Listen for those everywhere, and again after the phone locks or the tab comes back.
+for (const ev of ['touchend', 'click', 'keydown', 'mousedown'] as const) {
+  document.addEventListener(ev, () => { initAudio(); if (ctx && ctx.state === 'running') unlockBlip(); }, { capture: true, passive: true });
+}
+document.addEventListener('visibilitychange', () => {
+  if (!ctx) return;
+  if (document.hidden) ctx.suspend().catch(() => {});
+  else ctx.resume().catch(() => {});
+});
+
 export function setVolumes(sfx: number, music: number) {
   settings.sfx = sfx; settings.music = music;
   if (ctx) { sfxGain.gain.value = sfx; musicGain.gain.value = music; }
