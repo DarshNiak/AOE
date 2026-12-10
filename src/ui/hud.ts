@@ -521,10 +521,12 @@ export class Hud {
     const won = s.winners.includes(g.me);
     const o = this.el.overlay;
     o.classList.remove('hidden');
+    const PERS_NAME: Record<string, string> = { balanced: 'Balanced', rusher: 'Rusher', boomer: 'Boomer', turtle: 'Turtle', raider: 'Raider' };
+    const pers = (id: number) => { const a = s.ai.find(x => x.p === id); return a ? ` <span class="muted small">(${PERS_NAME[a.pers] || a.pers})</span>` : ''; };
     const rows = s.players.map(p => {
       const gs = p.stats.gathered;
       const at = (t: number) => t ? `${Math.floor(t / 600)}:${String(Math.floor(t / 10) % 60).padStart(2, '0')}` : '–';
-      return `<tr><td style="color:${PLAYER_COLORS[p.color]}"><b>${p.name}</b>${s.winners.includes(p.id) ? ' 🏆' : ''}</td><td>${score(s, p.id)}</td><td>${p.stats.kills}</td><td>${p.stats.lost}</td><td>${p.stats.razed}</td><td>${Math.floor(gs.food + gs.wood + gs.stone + gs.gold)}</td><td>${p.stats.techs}</td><td>${at(p.stats.ageTimes[2])}</td><td>${at(p.stats.ageTimes[3])}</td></tr>`;
+      return `<tr><td style="color:${PLAYER_COLORS[p.color]}"><b>${p.name}</b>${s.winners.includes(p.id) ? ' 🏆' : ''}${pers(p.id)}</td><td>${score(s, p.id)}</td><td>${p.stats.kills}</td><td>${p.stats.lost}</td><td>${p.stats.razed}</td><td>${Math.floor(gs.food + gs.wood + gs.stone + gs.gold)}</td><td>${p.stats.techs}</td><td>${at(p.stats.ageTimes[2])}</td><td>${at(p.stats.ageTimes[3])}</td></tr>`;
     }).join('');
     const mins = Math.floor(s.tick / 600);
     o.innerHTML = `<div class="dialog wide end ${won ? 'won' : 'lost'}"><h1>${won ? 'Victory!' : 'Defeat'}</h1>
@@ -548,7 +550,8 @@ export const HELP_HTML = `<h2>How to play</h2>
 <h3>Army</h3>
 <ul><li>Barracks → Militia, Spearmen · Archery Range → Archers, Skirmishers · Stable → Scouts, Knights · Siege Workshop → Rams, Catapults.</li>
 <li>Counters: Spearmen beat cavalry · cavalry beats archers · archers beat infantry · Skirmishers beat archers · Rams beat buildings.</li>
-<li>Advance ages at the Townhall to unlock more (needs 2 different buildings of the current age).</li></ul>
+<li>Advance ages at the Townhall to unlock more (needs 2 different buildings of the current age).</li>
+<li>Every computer opponent secretly gets a personality each game (Rusher, Boomer, Turtle, Raider or Balanced). Scout them to find out what's coming! It's revealed on the end screen.</li></ul>
 <h3>Touch controls (phone / tablet)</h3>
 <table class="keys">
 <tr><td>Tap</td><td>Select. With units selected, tap the ground, a resource or an enemy to give an order</td></tr>

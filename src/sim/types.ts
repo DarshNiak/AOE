@@ -107,9 +107,14 @@ export interface GameEvent {
   x?: number; y?: number; p?: number; type?: string; text?: string; id?: number;
 }
 
+export type AIPersonality = 'balanced' | 'rusher' | 'boomer' | 'turtle' | 'raider';
+export interface AIWave { ids: number[]; stage: number; wx: number; wy: number; t0: number; hp0: number }
 export interface AIState {
   p: number; nextThink: number; attackAt: number; lastWave: number; wavesSent: number;
   scouted: boolean; target: number; buildFails: number; raidWarned: boolean;
+  // personality & variety (rolled once per game from the shared seed, so lockstep stays in sync)
+  pers: AIPersonality; fav: string; waveMul: number; nextWave: number; nextRaid: number; nextScout: number;
+  walled: boolean; wave: AIWave | null;
 }
 
 export interface GameState {
