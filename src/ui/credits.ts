@@ -58,7 +58,7 @@ const CHAPTERS: Chapter[] = [
     + block('<div class="cchips"><span>Time played: ∞</span><span>Worries: 0</span><span>Fun: MAX</span></div>') },
   { kicker: 'Chapter II', title: 'The First Goodbye', html: reset()
     + line('Then we grew up.')
-    + line('Priyam packed his bags for another town, to study.')
+    + line('Yumpri packed his bags for another town, to study.')
     + line('The games stayed. We found each other again, over the internet.')
     + line('But the place next to me on the roof was empty.')
     + line('The voice was there. The presence was not.', 'em')
