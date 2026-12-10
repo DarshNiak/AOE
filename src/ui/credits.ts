@@ -122,6 +122,10 @@ export function showCredits(parent: HTMLElement, onClose: () => void, onHost: ()
   let shoot: { x: number; y: number; vx: number; vy: number; life: number } | null = null;
   for (const s of STARS) { s.x = s.at[0][0]; s.y = s.at[0][1]; s.a = 0; }
   let people = 3, peopleT = 3; // silhouettes sitting on the roof edge
+  // the horizon behind the roof: village (chapter I) → city (Yumpri moves) → village | ocean | big city (Canada)
+  const lay = { v: 1, c: 0, s: 0 };
+  const LAY: [number, number, number][] = [[1, 0, 0], [0, 1, 0], [0, 1, 0], [0, 0, 1], [0, 0, 1], [0, 0, 1], [0, 0, 1]];
+  const trees = Array.from({ length: 9 }, () => ({ x: rnd(), s: 0.7 + rnd() * 0.6, pine: rnd() < 0.45 }));
   const PEOPLE = [3, 2, 2, 1, 1, 1, 1];
 
   const resize = () => {
@@ -289,13 +293,18 @@ export function showCredits(parent: HTMLElement, onClose: () => void, onHost: ()
         g.fillText(s.name, x, y - r * 3 - 6);
       }
     }
-    // distant city
+    // horizon layers, cross-fading between chapters
     const base = H * 0.86;
-    for (const b of city) {
-      const bx = b.x * W, bw = b.w * W, bh = b.h * H;
-      g.fillStyle = '#120c24'; g.fillRect(bx, base - bh, bw, bh + 2);
-      g.fillStyle = 'rgba(255,200,110,0.55)';
-      b.win.forEach((v, i) => { if ((v + Math.floor(T * 0.2 + v * 9) * 0.13) % 1 < 0.35) g.fillRect(bx + 3 + (i % 3) * (bw / 3.4), base - bh + 6 + Math.floor(i / 3) * 9, 2.5, 3.5); });
+    const [tv, tc, ts] = LAY[sc];
+    const kk = Math.min(1, dt * 0.9);
+    lay.v += (tv - lay.v) * kk; lay.c += (tc - lay.c) * kk; lay.s += (ts - lay.s) * kk;
+    if (lay.v > 0.01) drawVillage(0, W, lay.v, 0.93);
+    if (lay.c > 0.01) drawCity(0, W, lay.c, false);
+    if (lay.s > 0.01) {
+      drawSea(W * 0.4, W * 0.6, lay.s);
+      drawVillage(0, W * 0.42, lay.s, 0.62);
+      drawCity(W * 0.58, W, lay.s, true);
+      drawPlanes(lay.s);
     }
     // rising embers / fireflies
     for (const e of embers) {
@@ -327,6 +336,115 @@ export function showCredits(parent: HTMLElement, onClose: () => void, onHost: ()
     g.fillStyle = glow; g.beginPath(); g.arc(gx, gy, 34, 0, 6.283); g.fill();
     g.fillStyle = '#bfe3ff'; g.fillRect(gx - (sc >= 3 ? 2 : 6), gy - 3, sc >= 3 ? 4 : 12, sc >= 3 ? 6 : 5);
   };
+  // ---------------- horizon pieces
+  function hills(x0: number, x1: number, amp: number, off: number, col: string, a: number) {
+    const base = H * 0.86;
+    g.globalAlpha = a; g.fillStyle = col;
+    g.beginPath(); g.moveTo(x0, base + 4);
+    for (let x = x0; x <= x1 + 1; x += 8) {
+      const y = base - H * amp * (0.55 + 0.3 * Math.sin(x * 0.006 + off) + 0.15 * Math.sin(x * 0.017 + off * 2));
+      g.lineTo(x, y);
+    }
+    g.lineTo(x1, base + 4); g.closePath(); g.fill();
+    g.globalAlpha = 1;
+  }
+  function drawVillage(x0: number, x1: number, a: number, houseAt: number) {
+    const base = H * 0.86, wd = x1 - x0;
+    hills(x0, x1, 0.09, 1.3, '#1a1233', a);
+    // trees on the far hills
+    g.globalAlpha = a; g.fillStyle = '#120c26';
+    for (const t of trees) {
+      const tx = x0 + t.x * wd, ty = base - H * 0.035, s = t.s * (W < 700 ? 0.8 : 1);
+      if (t.pine) { g.beginPath(); g.moveTo(tx, ty - 34 * s); g.lineTo(tx - 10 * s, ty); g.lineTo(tx + 10 * s, ty); g.closePath(); g.fill(); }
+      else { g.beginPath(); g.arc(tx, ty - 16 * s, 11 * s, 0, 6.283); g.fill(); g.fillRect(tx - 1.5, ty - 8 * s, 3, 8 * s); }
+    }
+    g.globalAlpha = 1;
+    hills(x0, x1, 0.045, 4.1, '#110b22', a);
+    // the one small house, its window still warm
+    const hx = x0 + houseAt * wd, hy = base - H * 0.02, S = W < 700 ? 0.8 : 1;
+    g.globalAlpha = a;
+    g.fillStyle = '#0d0819';
+    g.fillRect(hx - 24 * S, hy - 22 * S, 48 * S, 22 * S);
+    g.beginPath(); g.moveTo(hx - 30 * S, hy - 21 * S); g.lineTo(hx, hy - 42 * S); g.lineTo(hx + 30 * S, hy - 21 * S); g.closePath(); g.fill();
+    g.fillRect(hx + 12 * S, hy - 44 * S, 6 * S, 14 * S); // chimney
+    const flick = 0.8 + 0.2 * Math.sin(T * 7) * Math.sin(T * 3.1);
+    const wg = g.createRadialGradient(hx - 9 * S, hy - 12 * S, 0, hx - 9 * S, hy - 12 * S, 26 * S);
+    wg.addColorStop(0, `rgba(255,190,90,${0.45 * flick})`); wg.addColorStop(1, 'rgba(255,190,90,0)');
+    g.fillStyle = wg; g.beginPath(); g.arc(hx - 9 * S, hy - 12 * S, 26 * S, 0, 6.283); g.fill();
+    g.fillStyle = `rgba(255,205,120,${flick})`; g.fillRect(hx - 14 * S, hy - 16 * S, 9 * S, 8 * S);
+    g.fillStyle = '#1c1230'; g.fillRect(hx + 4 * S, hy - 14 * S, 7 * S, 14 * S); // door
+    // chimney smoke
+    for (let i = 0; i < 5; i++) {
+      const f = (T * 0.12 + i / 5) % 1;
+      g.fillStyle = `rgba(190,180,220,${0.14 * (1 - f)})`;
+      g.beginPath(); g.arc(hx + 15 * S + Math.sin(f * 6 + i) * 6 + f * 14, hy - 46 * S - f * 50, 4 + f * 9, 0, 6.283); g.fill();
+    }
+    // a little fence
+    g.strokeStyle = '#0d0819'; g.lineWidth = 1.5;
+    g.beginPath(); g.moveTo(hx + 32 * S, hy - 6 * S); g.lineTo(hx + 70 * S, hy - 6 * S);
+    for (let k = 0; k <= 4; k++) { g.moveTo(hx + (32 + k * 9.5) * S, hy); g.lineTo(hx + (32 + k * 9.5) * S, hy - 10 * S); }
+    g.stroke();
+    g.globalAlpha = 1;
+  }
+  function drawCity(x0: number, x1: number, a: number, big: boolean) {
+    const base = H * 0.86, wd = x1 - x0;
+    g.globalAlpha = a;
+    for (const b of city) {
+      const bx = x0 + b.x * wd, bw = b.w * W * (big ? 0.75 : 1), bh = b.h * H * (big ? 1.45 : 1);
+      g.fillStyle = '#120c24'; g.fillRect(bx, base - bh, bw, bh + 2);
+      g.fillStyle = 'rgba(255,200,110,0.55)';
+      b.win.forEach((v, i) => { if ((v + Math.floor(T * 0.2 + v * 9) * 0.13) % 1 < 0.35) g.fillRect(bx + 3 + (i % 3) * (bw / 3.4), base - bh + 6 + Math.floor(i / 3) * 9, 2.5, 3.5); });
+      if (big && b.h > 0.13) { g.fillStyle = `rgba(255,60,60,${0.5 + 0.5 * Math.sin(T * 2 + b.x * 20)})`; g.fillRect(bx + bw / 2 - 1, base - bh - 3, 2.5, 2.5); }
+    }
+    if (big) { // a tall spire over the skyline
+      const sx = x0 + wd * 0.42, top = base - H * 0.4;
+      g.fillStyle = '#140d28';
+      g.beginPath(); g.moveTo(sx - 7, base); g.lineTo(sx - 2.5, top + 40); g.lineTo(sx + 2.5, top + 40); g.lineTo(sx + 7, base); g.closePath(); g.fill();
+      g.beginPath(); g.ellipse(sx, top + 52, 13, 7, 0, 0, 6.283); g.fill();
+      g.fillRect(sx - 1, top, 2, 44);
+      g.fillStyle = 'rgba(170,220,255,0.6)'; g.fillRect(sx - 9, top + 51, 18, 2);
+      g.fillStyle = `rgba(255,70,70,${0.5 + 0.5 * Math.sin(T * 2.6)})`; g.beginPath(); g.arc(sx, top - 1, 2.5, 0, 6.283); g.fill();
+    }
+    g.globalAlpha = 1;
+  }
+  function drawSea(x0: number, x1: number, a: number) {
+    const top = H * 0.835, bot = H * 0.885;
+    g.globalAlpha = a;
+    const sg = g.createLinearGradient(0, top, 0, bot);
+    sg.addColorStop(0, '#1d2350'); sg.addColorStop(1, '#0c0f2a');
+    g.fillStyle = sg; g.fillRect(x0 - 40, top, x1 - x0 + 80, bot - top);
+    g.strokeStyle = 'rgba(170,190,255,0.35)'; g.lineWidth = 1;
+    for (let i = 0; i < 7; i++) {
+      const y = top + 4 + i * 4, o = (T * (10 + i * 3)) % 40;
+      g.setLineDash([10 + i * 2, 18]); g.lineDashOffset = -o;
+      g.beginPath(); g.moveTo(x0 - 30, y); g.lineTo(x1 + 30, y); g.stroke();
+    }
+    g.setLineDash([]); g.lineDashOffset = 0;
+    g.globalAlpha = 1;
+  }
+  function drawPlanes(a: number) {
+    // one flight heading away from home, one flying back
+    for (let k = 0; k < 2; k++) {
+      const f = ((T * 0.028 + k * 0.5) % 1);
+      const dir = k === 0 ? 1 : -1;
+      const x = dir > 0 ? -0.08 * W + f * 1.16 * W : 1.08 * W - f * 1.16 * W;
+      const y = H * (k === 0 ? 0.37 : 0.43) - Math.sin(f * Math.PI) * H * 0.06;
+      g.save(); g.translate(x, y); g.scale(1.4, 1.4); g.translate(-x, -y);
+      const tail = g.createLinearGradient(x, y, x - dir * 140, y + 8);
+      tail.addColorStop(0, `rgba(230,225,255,${0.35 * a})`); tail.addColorStop(1, 'rgba(230,225,255,0)');
+      g.strokeStyle = tail; g.lineWidth = 2; g.beginPath(); g.moveTo(x - dir * 8, y); g.lineTo(x - dir * 140, y + 8); g.stroke();
+      g.globalAlpha = a; g.fillStyle = '#cfc8ec';
+      g.beginPath(); g.moveTo(x + dir * 11, y); g.lineTo(x - dir * 10, y - 2); g.lineTo(x - dir * 10, y + 2); g.closePath(); g.fill();
+      g.fillStyle = '#a9a2d0'; g.beginPath(); g.moveTo(x + dir * 1, y); g.lineTo(x - dir * 5, y - 7); g.lineTo(x - dir * 3, y); g.lineTo(x - dir * 5, y + 4); g.closePath(); g.fill();
+      g.beginPath(); g.moveTo(x - dir * 8, y); g.lineTo(x - dir * 12, y - 5); g.lineTo(x - dir * 10, y); g.closePath(); g.fill();
+      const blink = Math.sin(T * 6 + k * 2) > 0.6;
+      g.fillStyle = `rgba(255,70,70,${blink ? 1 : 0.35})`; g.beginPath(); g.arc(x - dir * 5, y - 7, 1.6, 0, 6.283); g.fill();
+      g.fillStyle = `rgba(255,255,255,${Math.sin(T * 9 + k) > 0.85 ? 1 : 0.15})`; g.beginPath(); g.arc(x - dir * 11, y - 4, 1.4, 0, 6.283); g.fill();
+      g.globalAlpha = 1;
+      g.restore();
+    }
+  }
+
   requestAnimationFrame(frame);
   setTimeout(() => go(0), 250);
 }
