@@ -84,6 +84,7 @@ export function sfx(name: string, minGap = 0.06) {
     case 'collapse': noise(0.9, 0.4, 220, 0.7, 0, 'lowpass'); break;
     case 'built': [523, 659, 784].forEach((f, i) => tone(f, 0.25, 'triangle', 0.12, sfxGain, i * 0.08)); break;
     case 'trained': tone(440, 0.1, 'triangle', 0.1, sfxGain); tone(660, 0.14, 'triangle', 0.1, sfxGain, 0.08); break;
+    case 'chime': [659, 988, 1319].forEach((f, i) => tone(f * r, 1.6, 'sine', 0.07, sfxGain, i * 0.12)); break;
     case 'tech': [392, 523, 659, 784].forEach((f, i) => tone(f, 0.3, 'triangle', 0.1, sfxGain, i * 0.07)); break;
     case 'age': [262, 330, 392, 523, 659, 784].forEach((f, i) => tone(f, 0.6, 'sawtooth', 0.04, sfxGain, i * 0.1)); break;
     case 'alert': tone(220, 0.5, 'sawtooth', 0.08, sfxGain, 0, 1.02); tone(220, 0.5, 'sawtooth', 0.08, sfxGain, 0.55, 1.02); break;

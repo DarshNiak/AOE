@@ -6,6 +6,7 @@ import { Game, userSettings } from '../game';
 import { ClientDriver, HostDriver, LocalDriver } from '../net/lockstep';
 import { localTransport, makeCode, normCode, trysteroTransport, type Transport } from '../net/transport';
 import { HELP_HTML } from './hud';
+import { showCredits } from './credits';
 import { initAudio, sfx, setVolumes, settings as audioSettings } from '../audio';
 
 interface Settings {
@@ -103,11 +104,13 @@ export class Menu {
         ${save ? `<button id="cont">Continue saved game <small>(${save.mode}, ${save.min} min)</small></button>` : ''}
         <button id="help">How to Play</button>
         <button id="set">Settings</button>
+        <button id="credits" class="credits-btn">✦ Credits ✦</button>
       </div>
       <p class="foot">A Game by RTE(Roof Top Entertainment).</p>`);
     this.on('#sp', 'click', () => this.setup());
     this.on('#host', 'click', () => this.hostScreen());
     this.on('#join', 'click', () => this.joinScreen(''));
+    this.on('#credits', 'click', () => showCredits(this.root, () => {}, () => this.hostScreen()));
     this.on('#help', 'click', () => { this.show(`<div class="dialog wide">${HELP_HTML}<button id="back">Back</button></div>`); this.on('#back', 'click', () => this.main()); });
     this.on('#set', 'click', () => this.settingsScreen());
     this.on('#cont', 'click', () => this.continueSave());
