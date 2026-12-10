@@ -104,7 +104,7 @@ export class Menu {
         <button id="help">How to Play</button>
         <button id="set">Settings</button>
       </div>
-      <p class="foot">Original game · all art and sound generated in code · runs entirely in your browser</p>`);
+      <p class="foot">A Game by RTE(Roof Top Entertainment).</p>`);
     this.on('#sp', 'click', () => this.setup());
     this.on('#host', 'click', () => this.hostScreen());
     this.on('#join', 'click', () => this.joinScreen(''));
