@@ -55,7 +55,7 @@ export class Menu {
     this.startBackground(c);
     const m = location.hash.match(/join=([A-Za-z0-9]+)/);
     if (m) this.joinScreen(normCode(m[1])); else this.main();
-    this.root.addEventListener('mousedown', () => initAudio());
+    this.root.addEventListener('pointerdown', () => initAudio());
   }
 
   // ------------------------------------------------ attract-mode background

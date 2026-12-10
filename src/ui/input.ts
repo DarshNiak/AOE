@@ -14,6 +14,13 @@ export class Input {
   idleIdx = 0;
   inside = false; // becomes true after the first real mouse move
   wallStart: [number, number] | null = null;
+  // touch state
+  lastTouch = -1e9;
+  boxMode = false;
+  private tp = new Map<number, [number, number]>();
+  private t0: { x: number; y: number; t: number; cx: number; cy: number } | null = null;
+  private tMoved = false; private longArmed = false; private longTimer = 0; private ghostDrag = false;
+  private pinch: { d: number; z: number; wx: number; wy: number } | null = null;
 
   constructor(public game: Game, public canvas: HTMLCanvasElement) {
     canvas.addEventListener('mousedown', this.onDown);
@@ -26,12 +33,21 @@ export class Input {
     document.addEventListener('mouseleave', () => { this.inside = false; });
     document.addEventListener('mouseenter', () => { this.inside = true; });
     window.addEventListener('blur', () => { this.keys.clear(); this.inside = false; });
+    canvas.addEventListener('touchstart', this.onTouchStart, { passive: false });
+    canvas.addEventListener('touchmove', this.onTouchMove, { passive: false });
+    canvas.addEventListener('touchend', this.onTouchEnd, { passive: false });
+    canvas.addEventListener('touchcancel', this.onTouchEnd, { passive: false });
+    window.addEventListener('touchstart', this.noteTouch, { capture: true, passive: true });
   }
+  /** a touch happened recently: ignore the emulated mouse events phones send afterwards */
+  noteTouch = () => { this.lastTouch = performance.now(); this.inside = false; };
+  get touchy() { return performance.now() - this.lastTouch < 1500 || document.body.classList.contains('touch'); }
   dispose() {
     this.canvas.removeEventListener('mousedown', this.onDown);
     window.removeEventListener('mousemove', this.onMove);
     window.removeEventListener('mouseup', this.onUp);
     window.removeEventListener('keydown', this.onKey);
+    window.removeEventListener('touchstart', this.noteTouch, { capture: true });
   }
   setCursor(c: string) { this.canvas.style.cursor = c; }
   toast(t: string) { this.game.hud.toast(t); }
@@ -108,29 +124,18 @@ export class Input {
     }
     if (e.button !== 0) return;
     if (g.place) {
-      const d = BUILDINGS[g.place.type];
-      const [wx, wy] = g.r.toWorld(e.clientX, e.clientY);
-      const tx = Math.round(wx - d.size / 2), ty = Math.round(wy - d.size / 2);
-      if (d.wall) { this.wallStart = [tx, ty]; return; }
-      if (!canPlace(g.s, g.me, g.place.type, tx, ty)) { sfx('error'); this.toast("Can't build there"); return; }
-      if (!canAffordCost(g.s.players[g.me], d.cost)) { sfx('error'); this.toast('Not enough resources'); return; }
-      g.issue({ t: 'build', ids: g.selectedOwnUnits().filter(u => u.type === 'villager').map(u => u.id), type: g.place.type, x: tx, y: ty });
-      sfx('build');
-      if (!e.shiftKey) g.cancelPlacement();
+      const [tx, ty] = this.placeTile();
+      if (BUILDINGS[g.place.type].wall) { this.wallStart = [tx, ty]; return; }
+      this.placeAt(tx, ty, e.shiftKey);
       return;
     }
-    if (g.amove) {
-      const [wx, wy] = g.r.toWorld(e.clientX, e.clientY);
-      const ids = g.selectedOwnUnits().map(u => u.id);
-      if (ids.length) { g.issue({ t: 'move', ids, x: wx, y: wy, am: true }); g.marker(wx, wy, '#ff5555'); sfx('ack'); }
-      g.amove = false;
-      return;
-    }
+    if (g.amove) { this.attackMoveAt(e.clientX, e.clientY); return; }
     this.down = true;
     this.dragStart = [e.clientX, e.clientY];
   };
 
   onMove = (e: MouseEvent) => {
+    if (performance.now() - this.lastTouch < 1000) return; // emulated mouse event after a touch
     this.mx = e.clientX; this.my = e.clientY;
     this.inside = true;
     const g = this.game;
@@ -150,21 +155,75 @@ export class Input {
     const g = this.game;
     if (e.button === 1) { this.midDrag = null; return; }
     if (e.button !== 0) return;
-    if (g.place && this.wallStart) {
-      const d = BUILDINGS[g.place.type];
-      const [wx, wy] = g.r.toWorld(e.clientX, e.clientY);
-      const tx = Math.round(wx - d.size / 2), ty = Math.round(wy - d.size / 2);
-      g.issue({ t: 'wall', ids: g.selectedOwnUnits().filter(u => u.type === 'villager').map(u => u.id), type: g.place.type, x0: this.wallStart[0], y0: this.wallStart[1], x1: tx, y1: ty });
-      sfx('build');
-      this.wallStart = null;
-      if (!e.shiftKey) g.cancelPlacement();
-      return;
-    }
+    if (g.place && this.wallStart) { this.placeWall(e.shiftKey); return; }
     if (!this.down) return;
     this.down = false;
     const box = g.overlay.box;
     g.overlay.box = undefined;
-    if (box) {
+    if (box) { this.boxSelect(box, e.shiftKey); return; }
+    this.selectAt(e.clientX, e.clientY, e.shiftKey);
+  };
+
+  // ------------------------------------------------ shared actions (mouse + touch)
+  placeTile(): [number, number] {
+    const g = this.game, d = BUILDINGS[g.place!.type];
+    const [wx, wy] = g.r.toWorld(this.mx, this.my);
+    return [Math.round(wx - d.size / 2), Math.round(wy - d.size / 2)];
+  }
+  placeAt(tx: number, ty: number, keep: boolean) {
+    const g = this.game, d = BUILDINGS[g.place!.type];
+    if (!canPlace(g.s, g.me, g.place!.type, tx, ty)) { sfx('error'); this.toast("Can't build there"); return false; }
+    if (!canAffordCost(g.s.players[g.me], d.cost)) { sfx('error'); this.toast('Not enough resources'); return false; }
+    g.issue({ t: 'build', ids: g.selectedOwnUnits().filter(u => u.type === 'villager').map(u => u.id), type: g.place!.type, x: tx, y: ty });
+    sfx('build');
+    if (!keep) g.cancelPlacement();
+    return true;
+  }
+  placeWall(keep: boolean) {
+    const g = this.game;
+    if (!g.place || !this.wallStart) return;
+    const [tx, ty] = this.placeTile();
+    g.issue({ t: 'wall', ids: g.selectedOwnUnits().filter(u => u.type === 'villager').map(u => u.id), type: g.place.type, x0: this.wallStart[0], y0: this.wallStart[1], x1: tx, y1: ty });
+    sfx('build');
+    this.wallStart = null;
+    if (!keep) g.cancelPlacement();
+  }
+  /** the touch toolbar's ✓ button */
+  confirmPlacement() {
+    const g = this.game;
+    if (!g.place) return;
+    if (BUILDINGS[g.place.type].wall) {
+      if (!this.wallStart) { this.wallStart = this.placeTile(); this.toast('Now tap where the wall should end, then ✓'); return; }
+      this.placeWall(false); return;
+    }
+    const [tx, ty] = this.placeTile();
+    this.placeAt(tx, ty, false);
+  }
+  /** called when a building is picked from the menu */
+  onPlacementStart() {
+    if (!this.touchy) return;
+    // no cursor on touch: start the ghost on a free spot near the middle of the screen
+    const g = this.game, type = g.place!.type, d = BUILDINGS[type];
+    const [wx, wy] = g.r.toWorld(g.r.W / 2, g.r.H * 0.42);
+    const cx = Math.round(wx - d.size / 2), cy = Math.round(wy - d.size / 2);
+    let best: [number, number] = [cx, cy];
+    search: for (let rad = 0; rad <= 10; rad++) for (let dx = -rad; dx <= rad; dx++) for (let dy = -rad; dy <= rad; dy++) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) !== rad) continue;
+      if (canPlace(g.s, g.me, type, cx + dx, cy + dy)) { best = [cx + dx, cy + dy]; break search; }
+    }
+    [this.mx, this.my] = g.r.toScreen(best[0] + d.size / 2, best[1] + d.size / 2);
+    this.toast(d.wall ? 'Tap where the wall starts, then where it ends, then ✓' : 'Drag or tap to position, then tap ✓');
+  }
+  attackMoveAt(sx: number, sy: number) {
+    const g = this.game;
+    const [wx, wy] = g.r.toWorld(sx, sy);
+    const ids = g.selectedOwnUnits().map(u => u.id);
+    if (ids.length) { g.issue({ t: 'move', ids, x: wx, y: wy, am: true }); g.marker(wx, wy, '#ff5555'); sfx('ack'); }
+    g.amove = false;
+  }
+  boxSelect(box: { x0: number; y0: number; x1: number; y1: number }, add: boolean) {
+    const g = this.game;
+    {
       const x0 = Math.min(box.x0, box.x1), x1 = Math.max(box.x0, box.x1), y0 = Math.min(box.y0, box.y1), y1 = Math.max(box.y0, box.y1);
       const hits: Ent[] = [];
       for (const d of g.r.drawn) {
@@ -172,28 +231,162 @@ export class Input {
         const cx = (d.x0 + d.x1) / 2, cy = d.y1 - 6;
         if (cx >= x0 && cx <= x1 && cy >= y0 && cy <= y1) hits.push(d.e);
       }
-      // military first: if box has both, prefer soldiers only when shift isn't held
-      if (!e.shiftKey) g.sel.clear();
+      if (!add) g.sel.clear();
       for (const h of hits) g.sel.add(h.id);
       if (hits.length) sfx('select');
       g.menu = 'main';
-      return;
     }
-    // click select
-    const t = g.r.pick(e.clientX, e.clientY);
+  }
+  selectAt(sx: number, sy: number, add: boolean) {
+    const g = this.game;
+    const t = g.r.pick(sx, sy);
     const now = performance.now();
-    if (!t) { if (!e.shiftKey) g.sel.clear(); g.menu = 'main'; return; }
+    if (!t) { if (!add) g.sel.clear(); g.menu = 'main'; return; }
     if (now - this.lastClick.t < 350 && this.lastClick.id === t.id && t.owner === g.me) {
       // double click: all of that type on screen
       g.sel.clear();
       for (const d of g.r.drawn) if (d.e.owner === g.me && d.e.type === t.type && d.e.k === t.k) g.sel.add(d.e.id);
-    } else if (e.shiftKey && t.owner === g.me && t.k === 0) {
+    } else if (add && t.owner === g.me && t.k === 0) {
       if (g.sel.has(t.id)) g.sel.delete(t.id); else g.sel.add(t.id);
     } else { g.sel.clear(); g.sel.add(t.id); }
     this.lastClick = { t: now, id: t.id };
     g.menu = 'main';
     if (t.owner === g.me) sfx('select');
   };
+
+
+  // ------------------------------------------------ touch
+  // tap: select, or order the selected units · drag: pan · pinch: zoom
+  // hold: order / rally (like right-click) · hold then drag: box select
+  private pan(dx: number, dy: number, cx: number, cy: number) {
+    const r = this.game.r;
+    const a = -dx / (32 * r.cam.z), b = -dy / (16 * r.cam.z);
+    r.cam.x = cx + (a + b) / 2; r.cam.y = cy + (b - a) / 2; r.clampCam();
+  }
+  private resetPan() {
+    const [x, y] = [...this.tp.values()][0];
+    this.t0 = { x, y, t: performance.now(), cx: this.game.r.cam.x, cy: this.game.r.cam.y };
+  }
+  onTouchStart = (e: TouchEvent) => {
+    e.preventDefault();
+    initAudio();
+    this.noteTouch();
+    this.game.hud.hideTip();
+    for (const t of Array.from(e.changedTouches)) this.tp.set(t.identifier, [t.clientX, t.clientY]);
+    clearTimeout(this.longTimer);
+    const g = this.game;
+    if (this.tp.size === 1) {
+      const [x, y] = [...this.tp.values()][0];
+      this.resetPan();
+      this.tMoved = false; this.longArmed = false; this.ghostDrag = false;
+      if (g.place) {
+        // dragging the ghost building moves it instead of the map
+        const d = BUILDINGS[g.place.type];
+        const [tx, ty] = this.placeTile();
+        const [wx, wy] = g.r.toWorld(x, y);
+        this.ghostDrag = !d.wall && wx >= tx - 0.6 && wx <= tx + d.size + 0.6 && wy >= ty - 0.6 && wy <= ty + d.size + 0.6;
+      } else if (!g.amove) {
+        this.longTimer = window.setTimeout(() => {
+          if (this.tMoved || this.tp.size !== 1) return;
+          this.longArmed = true;
+          const [wx, wy] = g.r.toWorld(x, y);
+          g.marker(wx, wy, '#ffd84a');
+          (navigator as any).vibrate?.(15);
+        }, 420);
+      }
+    } else if (this.tp.size === 2) {
+      this.tMoved = true; this.longArmed = false; g.overlay.box = undefined;
+      const [[x1, y1], [x2, y2]] = [...this.tp.values()];
+      const [wx, wy] = g.r.toWorld((x1 + x2) / 2, (y1 + y2) / 2);
+      this.pinch = { d: Math.hypot(x2 - x1, y2 - y1) || 1, z: g.r.cam.z, wx, wy };
+    }
+  };
+  onTouchMove = (e: TouchEvent) => {
+    e.preventDefault();
+    for (const t of Array.from(e.changedTouches)) if (this.tp.has(t.identifier)) this.tp.set(t.identifier, [t.clientX, t.clientY]);
+    const g = this.game, r = g.r;
+    if (this.tp.size >= 2 && this.pinch) {
+      const [[x1, y1], [x2, y2]] = [...this.tp.values()];
+      const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
+      r.cam.z = Math.max(0.45, Math.min(1.8, this.pinch.z * Math.hypot(x2 - x1, y2 - y1) / this.pinch.d));
+      const [nx, ny] = r.toWorld(mx, my);
+      r.cam.x += this.pinch.wx - nx; r.cam.y += this.pinch.wy - ny; r.clampCam();
+      return;
+    }
+    if (this.tp.size !== 1 || !this.t0) return;
+    const [x, y] = [...this.tp.values()][0];
+    const moved = Math.abs(x - this.t0.x) + Math.abs(y - this.t0.y) > 12;
+    if (moved && !this.tMoved) { this.tMoved = true; clearTimeout(this.longTimer); }
+    if (!this.tMoved) return;
+    if (this.ghostDrag) { this.mx = x; this.my = y; return; }
+    if ((this.longArmed || this.boxMode) && !g.place) { g.overlay.box = { x0: this.t0.x, y0: this.t0.y, x1: x, y1: y }; return; }
+    this.pan(x - this.t0.x, y - this.t0.y, this.t0.cx, this.t0.cy);
+  };
+  onTouchEnd = (e: TouchEvent) => {
+    e.preventDefault();
+    const ended = Array.from(e.changedTouches);
+    const last = ended[ended.length - 1];
+    for (const t of ended) this.tp.delete(t.identifier);
+    clearTimeout(this.longTimer);
+    const g = this.game;
+    if (this.pinch) {
+      if (this.tp.size < 2) this.pinch = null;
+      if (this.tp.size === 1) this.resetPan();
+      return;
+    }
+    if (this.tp.size > 0 || !this.t0 || !last) return;
+    const x = last.clientX, y = last.clientY;
+    this.t0 = null;
+    if (g.overlay.box) { const b = g.overlay.box; g.overlay.box = undefined; this.boxSelect(b, false); return; }
+    if (this.ghostDrag && this.tMoved) return;
+    if (this.tMoved) return;
+    if (this.longArmed) { this.longArmed = false; this.longPress(x, y); return; }
+    this.tap(x, y);
+  };
+  private tap(x: number, y: number) {
+    const g = this.game;
+    if (g.place) {
+      const d = BUILDINGS[g.place.type];
+      const prev = this.placeTile();
+      const [wx, wy] = g.r.toWorld(x, y);
+      const onGhost = wx >= prev[0] - 0.3 && wx <= prev[0] + d.size + 0.3 && wy >= prev[1] - 0.3 && wy <= prev[1] + d.size + 0.3;
+      if (d.wall) {
+        if (!this.wallStart) { this.mx = x; this.my = y; this.wallStart = this.placeTile(); this.toast('Now tap where the wall should end, then ✓'); }
+        else if (onGhost) this.placeWall(false);
+        else { this.mx = x; this.my = y; }
+        return;
+      }
+      if (onGhost) { this.placeAt(prev[0], prev[1], false); return; } // tapped the ghost again: build it
+      this.mx = x; this.my = y;
+      return;
+    }
+    this.mx = x; this.my = y;
+    if (g.amove) { this.attackMoveAt(x, y); return; }
+    const t = g.r.pick(x, y);
+    const units = g.selectedOwnUnits();
+    if (units.length && !this.wantsSelect(t, units)) {
+      const [wx, wy] = g.r.toWorld(x, y);
+      this.rightClickWorld(wx, wy, false, t);
+      return;
+    }
+    this.selectAt(x, y, false);
+  }
+  /** with units selected, a tap orders them, except when it lands on one of your own units or buildings */
+  private wantsSelect(t: Ent | undefined, units: Ent[]) {
+    const g = this.game;
+    if (!t || t.owner !== g.me) return false;
+    if (t.k === 0) return true;
+    const vills = units.some(u => u.type === 'villager');
+    if (vills && (!t.built || t.hp < g.maxHp(t) || t.type === 'farm')) return false; // build / repair / farm
+    return true;
+  }
+  private longPress(x: number, y: number) {
+    const g = this.game;
+    const [wx, wy] = g.r.toWorld(x, y);
+    const t = g.r.pick(x, y);
+    if (!g.selected().some(e => e.owner === g.me)) { this.selectAt(x, y, false); return; }
+    this.rightClickWorld(wx, wy, false, t);
+  }
 
   onWheel = (e: WheelEvent) => {
     e.preventDefault();

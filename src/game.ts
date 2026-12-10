@@ -63,6 +63,7 @@ export class Game {
     this.hud = new Hud(this, this.root);
     const p = this.s.players[this.me];
     const th = this.s.blds.find(b => b.owner === this.me && b.type === 'townhall');
+    if (window.innerHeight < 560 || window.innerWidth < 640) this.r.cam.z = 0.8; // phones: see a bit more of the map
     this.r.centerOn(th ? th.x + 1 : p.sx, th ? th.y + 1 : p.sy);
     window.addEventListener('resize', this.onResize);
     if (this.net) this.net.onMessage((m: any, from) => {
@@ -75,7 +76,8 @@ export class Game {
     this.driver.onDesync = (t) => this.hud.toast(`Warning: games went out of sync at turn ${t}. Results may differ between players.`, 'bad');
     this.driver.onHostLeft = () => { this.hud.toast('The host left the game.', 'bad'); this.waiting = 'host (disconnected)'; };
     this.driver.onPlayerLeft = (pi) => this.hud.toast(`${this.s.players[pi].name} disconnected and was removed from the game.`, 'bad');
-    this.hud.toast(this.s.cfg.mode === 'chill' ? 'Chill mode: build at your own pace. Press F10 for the menu.' : 'Gather, build and conquer! Press F10 for the menu and help.');
+    const menuHint = document.body.classList.contains('touch') ? 'Tap ☰ for the menu and help.' : 'Press F10 for the menu and help.';
+    this.hud.toast(this.s.cfg.mode === 'chill' ? 'Chill mode: build at your own pace. ' + menuHint : 'Gather, build and conquer! ' + menuHint);
     (window as any).__roc = this; // handy for debugging from the console
     requestAnimationFrame(this.loop);
   }
@@ -165,7 +167,7 @@ export class Game {
   maxHp(e: Ent) { return entMaxHp(this.s, e); }
   issue(c: Cmd) { this.driver.issue(c); }
   marker(x: number, y: number, col: string) { this.overlay.target = { x, y, t: this.r.time, col }; }
-  startPlacement(type: string) { this.place = { type }; this.amove = false; }
+  startPlacement(type: string) { this.place = { type }; this.amove = false; this.input.wallStart = null; this.input.onPlacementStart(); }
   cancelPlacement() { this.place = null; this.overlay.ghost = undefined; this.input.wallStart = null; }
   cycleSpeed() {
     const sp = [1, 1.5, 2, 0.5];

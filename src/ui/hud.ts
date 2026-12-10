@@ -6,6 +6,7 @@ import type { Game } from '../game';
 import { sfx } from '../audio';
 
 export const KEYS = 'QWERTASDFGZXCVB';
+export const isTouch = () => document.body.classList.contains('touch');
 const ECO = ['house', 'mill', 'lumbercamp', 'miningcamp', 'farm', 'market', 'townhall'];
 const MIL = ['barracks', 'archery', 'stable', 'workshop', 'blacksmith', 'palisade', 'stonewall', 'tower', 'keep'];
 const RES_LABEL: Record<Res, string> = { food: 'Food', wood: 'Wood', stone: 'Stone', gold: 'Gold' };
@@ -44,8 +45,9 @@ export class Hud {
         <div id="age"></div>
         <div class="spacer"></div>
         <div id="clock">00:00</div>
+        <button id="chatBtn" class="hidden" title="Chat (Enter)">💬</button>
         <button id="speedBtn" title="Game speed (single player)">1×</button>
-        <button id="menuBtn" title="Menu (F10)">☰ Menu</button>
+        <button id="menuBtn" title="Menu (F10)">☰<span class="lbl"> Menu</span></button>
       </div>
       <div id="toasts"></div>
       <div id="idle">
@@ -56,16 +58,23 @@ export class Hud {
       <div id="waiting" class="hidden"></div>
       <div id="chatlog"></div>
       <input id="chatIn" class="hidden" maxlength="120" placeholder="Say something… (Enter to send, Esc to close)"/>
+      <div id="tbar">
+        <button id="tbOk" class="ok hidden" title="Build here">✓</button>
+        <button id="tbCancel" class="hidden" title="Cancel">✕</button>
+        <button id="tbBox" title="Drag to select a group">⬚</button>
+        <button id="tbDesel" class="hidden" title="Deselect">⊘</button>
+      </div>
+      <button id="panelTab" title="Show / hide the command panel">▾</button>
       <div id="bottom">
         <div id="cmd" class="panel"></div>
         <div id="sel" class="panel"></div>
-        <div id="miniWrap" class="panel"><canvas id="mini" width="400" height="200"></canvas></div>
       </div>
+      <div id="miniWrap" class="panel"><canvas id="mini" width="400" height="200"></canvas></div>
       <div id="tip" class="hidden"></div>
       <div id="overlay" class="hidden"></div>`;
     parent.appendChild(r);
     this.root = r;
-    for (const id of ['pop', 'age', 'clock', 'cmd', 'sel', 'toasts', 'tip', 'overlay', 'idleV', 'idleM', 'speedBtn', 'menuBtn', 'waiting', 'hints', 'hintList', 'chatlog', 'chatIn']) this.el[id] = r.querySelector('#' + id)!;
+    for (const id of ['pop', 'age', 'clock', 'cmd', 'sel', 'toasts', 'tip', 'overlay', 'idleV', 'idleM', 'speedBtn', 'menuBtn', 'chatBtn', 'waiting', 'hints', 'hintList', 'chatlog', 'chatIn', 'tbar', 'tbOk', 'tbCancel', 'tbBox', 'tbDesel', 'panelTab']) this.el[id] = r.querySelector('#' + id)!;
     this.mini = r.querySelector('#mini') as HTMLCanvasElement;
     const col = this.myColor();
     r.querySelectorAll<HTMLElement>('.res[data-r]').forEach(e => {
@@ -79,7 +88,15 @@ export class Hud {
     this.el.idleM.onclick = () => game.input.cycleIdle(false);
     this.el.menuBtn.onclick = () => this.showMenu();
     this.el.speedBtn.onclick = () => game.cycleSpeed();
-    if (game.mp) this.el.speedBtn.classList.add('hidden');
+    if (game.mp) { this.el.speedBtn.classList.add('hidden'); this.el.chatBtn.classList.remove('hidden'); }
+    this.el.chatBtn.onclick = () => { const ci = this.el.chatIn as HTMLInputElement; ci.classList.remove('hidden'); ci.focus(); };
+    // touch toolbar + collapsible panel
+    this.el.tbOk.onclick = () => game.input.confirmPlacement();
+    this.el.tbCancel.onclick = () => { if (game.place) game.cancelPlacement(); game.amove = false; };
+    this.el.tbBox.onclick = () => { game.input.boxMode = !game.input.boxMode; if (game.input.boxMode) this.toast('Drag on the map to select a group'); };
+    this.el.tbDesel.onclick = () => { game.sel.clear(); game.menu = 'main'; };
+    this.setCollapsed(localStorage.getItem('roc-panel') === 'min');
+    this.el.panelTab.onclick = () => this.setCollapsed(!this.root.classList.contains('collapsed'));
     (r.querySelector('#hintClose') as HTMLElement).onclick = () => { this.el.hints.classList.add('hidden'); localStorage.setItem('roc-hints-done', '1'); };
     if (game.tutorial && !localStorage.getItem('roc-hints-done')) this.el.hints.classList.remove('hidden');
     // minimap
@@ -89,14 +106,15 @@ export class Hud {
       return [Math.max(0, Math.min(game.s.N, x)), Math.max(0, Math.min(game.s.N, y))];
     };
     let mmDrag = false;
-    this.mini.addEventListener('mousedown', ev => {
+    this.mini.addEventListener('pointerdown', ev => {
       ev.preventDefault();
       const [x, y] = mm(ev);
-      if (ev.button === 0) { mmDrag = true; game.r.centerOn(x, y); }
+      if (ev.button === 0) { mmDrag = true; this.mini.setPointerCapture(ev.pointerId); game.r.centerOn(x, y); }
       else if (ev.button === 2) game.input.rightClickWorld(x, y, ev.shiftKey);
     });
-    window.addEventListener('mousemove', ev => { if (mmDrag) { const [x, y] = mm(ev); game.r.centerOn(x, y); } });
-    window.addEventListener('mouseup', () => { mmDrag = false; });
+    this.mini.addEventListener('pointermove', ev => { if (mmDrag) { const [x, y] = mm(ev); game.r.centerOn(x, y); } });
+    this.mini.addEventListener('pointerup', () => { mmDrag = false; });
+    this.mini.addEventListener('pointercancel', () => { mmDrag = false; });
     this.mini.addEventListener('contextmenu', e => e.preventDefault());
     this.el.cmd.addEventListener('contextmenu', e => e.preventDefault());
     this.el.sel.addEventListener('contextmenu', e => e.preventDefault());
@@ -106,6 +124,25 @@ export class Hud {
       if (e.key === 'Enter') { if (ci.value.trim()) game.sendChat(ci.value.trim()); ci.value = ''; ci.classList.add('hidden'); ci.blur(); }
       if (e.key === 'Escape') { ci.value = ''; ci.classList.add('hidden'); ci.blur(); }
     });
+  }
+
+  setCollapsed(on: boolean) {
+    this.root.classList.toggle('collapsed', on);
+    this.el.panelTab.textContent = on ? '▴' : '▾';
+    localStorage.setItem('roc-panel', on ? 'min' : '');
+  }
+  private tbSig = '';
+  private updateToolbar() {
+    const g = this.game;
+    const sig = (g.place ? 'p' + (BUILDINGS[g.place.type].wall ? (g.input.wallStart ? 'w2' : 'w1') : '') : '') + (g.amove ? 'a' : '') + (g.sel.size ? 's' : '') + (g.input.boxMode ? 'b' : '');
+    if (sig === this.tbSig) return;
+    this.tbSig = sig;
+    const placing = !!g.place;
+    this.el.tbOk.classList.toggle('hidden', !placing);
+    this.el.tbCancel.classList.toggle('hidden', !placing && !g.amove);
+    this.el.tbBox.classList.toggle('hidden', placing);
+    this.el.tbBox.classList.toggle('on', g.input.boxMode);
+    this.el.tbDesel.classList.toggle('hidden', placing || !g.sel.size);
   }
 
   myColor() { const g = this.game; return PLAYER_COLORS[g.s.players[g.me].color]; }
@@ -135,6 +172,7 @@ export class Hud {
     this.el.idleV.classList.toggle('dim', iv === 0);
     this.el.idleM.classList.toggle('dim', im === 0);
     // panels
+    this.updateToolbar();
     this.refreshPanels();
     if (now - this.lastMini > 200) { this.lastMini = now; g.r.drawMinimap(s, this.mini, g.pings); }
     // toasts
@@ -269,9 +307,15 @@ export class Hud {
       if (b) {
         e.innerHTML = `<img src="${b.icon}"/><i>${KEYS[i]}</i>${b.badge ? `<u>${b.badge}</u>` : ''}<div class="prog"></div>`;
         if (!b.ok) e.classList.add('off');
-        e.onmousedown = ev => { ev.preventDefault(); ev.stopPropagation(); if (ev.button === 0) { b.act(ev.shiftKey); this.refreshPanels(true); } };
-        e.onmouseenter = () => { this.tipFor = b; this.renderTip(b, e); };
-        e.onmouseleave = () => this.hideTip();
+        e.onpointerdown = ev => {
+          ev.preventDefault(); ev.stopPropagation();
+          if (ev.button !== 0) return;
+          b.act(ev.shiftKey);
+          this.refreshPanels(true);
+          if (ev.pointerType !== 'mouse') this.flashTip(b, ev.clientX, ev.clientY); // no hover on touch: show the tip briefly
+        };
+        e.onpointerenter = ev => { if (ev.pointerType === 'mouse') { this.tipFor = b; this.renderTip(b, e); } };
+        e.onpointerleave = ev => { if (ev.pointerType === 'mouse') this.hideTip(); };
       }
       c.appendChild(e);
     });
@@ -328,7 +372,7 @@ export class Hud {
     const g = this.game, s = g.s, el = this.el.sel;
     if (!sel.length) {
       const p = s.players[g.me];
-      el.innerHTML = `<div class="selnone"><b>${p.name}</b><br>${AGE_NAMES[p.age]}<br><span class="muted">Score: ${score(s, g.me)}</span><br><span class="muted small">Left-click or drag to select · Right-click to command</span></div>`;
+      el.innerHTML = `<div class="selnone"><b>${p.name}</b><br>${AGE_NAMES[p.age]}<br><span class="muted">Score: ${score(s, g.me)}</span><br><span class="muted small">${isTouch() ? 'Tap to select · tap again to order · hold for more' : 'Left-click or drag to select · Right-click to command'}</span></div>`;
       return;
     }
     if (sel.length === 1) {
@@ -359,7 +403,7 @@ export class Hud {
         <div class="info"><div class="name">${name}</div><div class="owner" style="color:${col}">${owner}</div>
         <div class="hp"><div class="hpfill"></div><div class="hptext"></div></div>
         <div class="stats">${stats}</div><div class="dyn"></div></div></div>${queue}`;
-      el.querySelectorAll<HTMLElement>('.qi').forEach(q => { q.onmousedown = ev => { ev.preventDefault(); g.issue({ t: 'cancel', bld: e.id, i: Number(q.dataset.i) }); sfx('click'); }; });
+      el.querySelectorAll<HTMLElement>('.qi').forEach(q => { q.onpointerdown = ev => { ev.preventDefault(); g.issue({ t: 'cancel', bld: e.id, i: Number(q.dataset.i) }); sfx('click'); }; });
       this.updateDynamic(sel);
       return;
     }
@@ -368,9 +412,9 @@ export class Hud {
       const col = PLAYER_COLORS[s.players[u.owner].color];
       return `<div class="mi" data-i="${i}"><img src="${icon(u.k === 0 ? 'unit:' + u.type : 'bld:' + u.type, col, 32)}"/><div class="mhpb"><div class="mhp"></div></div></div>`;
     }).join('');
-    el.innerHTML = `<div class="multi">${html}</div><div class="muted small">${sel.length} selected · click a portrait to select one, shift-click to remove</div>`;
+    el.innerHTML = `<div class="multi">${html}</div><div class="muted small">${sel.length} selected · ${isTouch() ? 'tap' : 'click'} a portrait to select just that one</div>`;
     el.querySelectorAll<HTMLElement>('.mi').forEach(m => {
-      m.onmousedown = ev => {
+      m.onpointerdown = ev => {
         ev.preventDefault();
         const u = sel[Number(m.dataset.i)];
         if (ev.shiftKey) g.sel.delete(u.id); else { g.sel.clear(); g.sel.add(u.id); }
@@ -389,12 +433,23 @@ export class Hud {
     tip.classList.remove('hidden');
     if (anchor) {
       const r = anchor.getBoundingClientRect();
-      tip.style.left = Math.max(8, r.left) + 'px';
+      tip.style.left = Math.max(8, Math.min(window.innerWidth - tip.offsetWidth - 8, r.left)) + 'px';
       tip.style.bottom = (window.innerHeight - r.top + 8) + 'px';
       tip.style.top = 'auto';
     }
   }
-  hideTip() { this.tipFor = null; this.el.tip.classList.add('hidden'); }
+  hideTip() { this.tipFor = null; clearTimeout(this.tipTimer); this.el.tip.classList.add('hidden'); }
+  private tipTimer = 0;
+  flashTip(b: Btn, x: number, y: number) {
+    this.tipFor = null;
+    this.renderTip(b);
+    const tip = this.el.tip;
+    tip.style.top = 'auto';
+    tip.style.bottom = (window.innerHeight - y + 30) + 'px';
+    tip.style.left = Math.max(6, Math.min(window.innerWidth - tip.offsetWidth - 6, x - tip.offsetWidth / 2)) + 'px';
+    clearTimeout(this.tipTimer);
+    this.tipTimer = window.setTimeout(() => this.el.tip.classList.add('hidden'), 2200);
+  }
   showResTip(e: HTMLElement) {
     const r = e.dataset.r as Res, g = this.game;
     let n = 0;
@@ -415,13 +470,14 @@ export class Hud {
     const g = this.game, s = g.s, me = g.me;
     const myB = (t: string) => s.blds.some(b => b.owner === me && b.type === t && b.built);
     const vills = s.units.filter(u => u.owner === me && u.type === 'villager');
+    const tch = isTouch();
     const steps: [string, boolean][] = [
-      ['Select a villager (left-click it)', g.sel.size > 0 || s.tick > 600],
-      ['Right-click a tree or berry bush to gather', vills.some(v => v.ord?.k === 'gather')],
-      ['Select the Townhall and train villagers (Q)', vills.length >= 4],
-      ['Build a House: villager → Q (Economic) → Q', myB('house')],
+      [tch ? 'Tap a villager to select it' : 'Select a villager (left-click it)', g.sel.size > 0 || s.tick > 600],
+      [tch ? 'Tap a tree or berry bush to gather' : 'Right-click a tree or berry bush to gather', vills.some(v => v.ord?.k === 'gather')],
+      [tch ? 'Tap the Townhall and train villagers' : 'Select the Townhall and train villagers (Q)', vills.length >= 4],
+      [tch ? 'Build a House: villager → 1st button → House' : 'Build a House: villager → Q (Economic) → Q', myB('house')],
       ['Build a Lumber Camp next to a forest', myB('lumbercamp')],
-      ['Build a Barracks (villager → W → Q)', myB('barracks')],
+      [tch ? 'Build a Barracks (villager → 2nd button)' : 'Build a Barracks (villager → W → Q)', myB('barracks')],
       ['Train soldiers and advance to the Township Age', s.players[me].age >= 2],
     ];
     this.el.hintList.innerHTML = steps.map(([t, d]) => `<li class="${d ? 'done' : ''}">${t}</li>`).join('');
@@ -493,7 +549,17 @@ export const HELP_HTML = `<h2>How to play</h2>
 <ul><li>Barracks → Militia, Spearmen · Archery Range → Archers, Skirmishers · Stable → Scouts, Knights · Siege Workshop → Rams, Catapults.</li>
 <li>Counters: Spearmen beat cavalry · cavalry beats archers · archers beat infantry · Skirmishers beat archers · Rams beat buildings.</li>
 <li>Advance ages at the Townhall to unlock more (needs 2 different buildings of the current age).</li></ul>
-<h3>Controls</h3>
+<h3>Touch controls (phone / tablet)</h3>
+<table class="keys">
+<tr><td>Tap</td><td>Select. With units selected, tap the ground, a resource or an enemy to give an order</td></tr>
+<tr><td>Double-tap a unit</td><td>Select all of that type on screen</td></tr>
+<tr><td>Drag · pinch</td><td>Move the map · zoom</td></tr>
+<tr><td>Hold (then lift)</td><td>Like right-click: order, garrison, set a rally point</td></tr>
+<tr><td>Hold, then drag · ⬚ button</td><td>Draw a box to select a group</td></tr>
+<tr><td>⊘ · ▾</td><td>Deselect · hide / show the command panel</td></tr>
+<tr><td>Placing a building</td><td>Drag or tap to position it, then ✓ (or tap it again)</td></tr>
+<tr><td>Minimap</td><td>Tap or drag to jump there</td></tr></table>
+<h3>Mouse &amp; keyboard</h3>
 <table class="keys">
 <tr><td>Left-click / drag</td><td>Select (Shift adds, double-click selects all of that type)</td></tr>
 <tr><td>Right-click</td><td>Move, gather, build, attack, garrison, set rally point</td></tr>
