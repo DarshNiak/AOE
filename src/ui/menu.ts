@@ -96,7 +96,7 @@ export class Menu {
     this.leaveNet();
     const meta = localStorage.getItem('roc-save-meta');
     const save = meta ? JSON.parse(meta) : null;
-    this.show(`<div class="title"><h1>Realm of Clans</h1><p>Gather · Build · Conquer — a fast browser strategy game</p></div>
+    this.show(`<div class="title"><h1>Realm of Clans</h1><p>Gather · Build · Conquer</p></div>
       <div class="mbtns">
         <button id="sp">Single Player</button>
         <button id="host">Host Multiplayer</button>
@@ -106,7 +106,7 @@ export class Menu {
         <button id="set">Settings</button>
         <button id="creditsBtn" class="credits-btn">✦ Credits ✦</button>
       </div>
-      <p class="foot">A Game by RTE(Roof Top Entertainment).</p>`);
+      <p class="foot">A Game by RTE.</p>`);
     this.on('#sp', 'click', () => this.setup());
     this.on('#host', 'click', () => this.hostScreen());
     this.on('#join', 'click', () => this.joinScreen(''));
