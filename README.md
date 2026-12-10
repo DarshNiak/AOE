@@ -19,4 +19,4 @@ npm run build      # production build into dist/
 Add `?local` to the URL to test multiplayer between tabs of the same browser over BroadcastChannel.
 
 ## Deploy
-Pushing to `main` runs `.github/workflows/deploy.yml`, which builds the game and publishes it to GitHub Pages. Turn it on once in **Settings → Pages → Source: GitHub Actions**.
+Pushing to `main` runs `.github/workflows/deploy.yml`, which builds the game. The built game goes to the `gh-pages` branch. Turn Pages on once in **Settings → Pages**: choose *Deploy from a branch*, then branch `gh-pages`, folder `/ (root)`.
